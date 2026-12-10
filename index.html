@@ -43,7 +43,6 @@
   header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; color: var(--text); }
   header h1 span { color: var(--accent); }
 
-  /* ===== TABS ===== */
   .tabs {
     display: flex;
     gap: 4px;
@@ -79,7 +78,6 @@
     gap: 12px; margin-bottom: 16px; flex-wrap: wrap;
   }
 
-  /* ============ GRID DE PRODUCTOS ============ */
   .grid-productos {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -174,7 +172,6 @@
     border-radius: 6px;
   }
 
-  /* Botones base */
   button {
     cursor: pointer; border: none; border-radius: 8px;
     padding: 10px 16px; font-size: .92rem; font-weight: 600;
@@ -197,7 +194,6 @@
     border: 1px dashed var(--border); border-radius: 10px;
   }
 
-  /* ===== LISTA CATEGORÍAS ===== */
   .lista-categorias {
     display: flex; flex-direction: column; gap: 8px;
   }
@@ -219,7 +215,6 @@
   }
   .item-categoria .acciones-cat { display: flex; gap: 6px; flex-shrink: 0; }
 
-  /* Modal */
   .modal-overlay {
     position: fixed; inset: 0; background: rgba(15,42,74,.35);
     backdrop-filter: blur(2px);
@@ -297,7 +292,6 @@
   .modal-actions { display: flex; gap: 10px; margin-top: 20px; }
   .modal-actions button { flex: 1; min-height: 44px; }
 
-  /* Checkboxes métodos y categorías */
   .check-metodos {
     display: grid; gap: 6px;
     max-height: 160px; overflow: auto;
@@ -317,7 +311,6 @@
     accent-color: var(--accent);
   }
 
-  /* Toast */
   .toast {
     position: fixed;
     bottom: calc(20px + env(safe-area-inset-bottom, 0px));
@@ -335,7 +328,6 @@
   .toast.show { transform: translateX(-50%) translateY(0); }
   .toast.error { background: var(--danger); color: #fff; }
 
-  /* Responsive */
   @media (max-width: 640px) {
     header { padding: 14px 16px; padding-top: max(14px, env(safe-area-inset-top, 0px)); }
     main { padding: 12px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
@@ -372,7 +364,6 @@
 </header>
 
 <main>
-  <!-- ============ PANEL PRODUCTOS ============ -->
   <section class="panel active" id="panel-productos">
     <div class="panel-head">
       <button id="btn-add-producto">+ Añadir producto</button>
@@ -382,7 +373,6 @@
     </div>
   </section>
 
-  <!-- ============ PANEL CATEGORÍAS ============ -->
   <section class="panel" id="panel-categorias">
     <div class="panel-head">
       <button id="btn-add-categoria">+ Añadir categoría</button>
@@ -393,7 +383,6 @@
   </section>
 </main>
 
-<!-- ===== MODAL PRODUCTO ===== -->
 <div class="modal-overlay" id="modal-producto">
   <div class="modal">
     <h3 id="modal-producto-title">Añadir producto</h3>
@@ -463,7 +452,6 @@
   </div>
 </div>
 
-<!-- ===== MODAL CATEGORÍA ===== -->
 <div class="modal-overlay" id="modal-categoria">
   <div class="modal">
     <h3 id="modal-categoria-title">Añadir categoría</h3>
@@ -485,10 +473,11 @@
 
 <script>
 /* ============================================================
-   CONFIG
+   CONFIG: Turso y Worker de subida
    ============================================================ */
-var PRODUCTOS_API = "https://productos.soyjhonydival.workers.dev";
-var MONEDAS_API = "https://monedas.soyjhonydival.workers.dev";
+var TURSO_URL = "https://detallitosconclau-detallitosconclau.aws-us-east-1.turso.io";
+var TURSO_TOKEN = "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3OTY5NDMzMzgsImlkIjoiMDFhMjYwM2UtNTQwMS03NzI2LWExNzItNjI0NDc0YzEzNWE0Iiwia2lkIjoiZW1JY0o4SU1MU29HdmtVMHpvLW5Xcm01amlwTkliQ1MtSng3RHFsVnVTNCIsInJpZCI6IjUxMzFiYjFlLTkwNWItNDUzZi1hNTYxLWM3Y2FiYWJjYTMyYSJ9.9QR6cOignEC3mGklB3euEUXa3pEOTFqYXfNw_G1sANBrqBYsBChzXRkRPF6isXvyDbgTKadACrxtmMEXJNk-AA";
+var WORKER_UPLOAD = "https://productos.soyjhonydival.workers.dev";
 
 /* ============================================================
    HELPERS
@@ -508,33 +497,62 @@ function toast(msg, isError) {
   clearTimeout(toast._t);
   toast._t = setTimeout(function () { el.classList.remove("show"); }, 2600);
 }
-function extraerLista(data, claves) {
-  if (Array.isArray(data)) return data;
-  if (!data || typeof data !== "object") return [];
-  for (var i = 0; i < claves.length; i++) {
-    if (Array.isArray(data[claves[i]])) return data[claves[i]];
-  }
-  if (Array.isArray(data.data)) return data.data;
-  if (Array.isArray(data.results)) return data.results;
-  return [];
-}
 
 /* ============================================================
-   FETCH PRODUCTOS
+   TURSO: helpers
    ============================================================ */
-function apiProductos(path, options) {
-  options = options || {};
-  return fetch(PRODUCTOS_API + path, {
-    headers: { "Content-Type": "application/json" },
-    method: options.method || "GET",
-    body: options.body
+function toTursoArg(v) {
+  if (v === null || v === undefined) return { type: "null" };
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) return { type: "null" };
+    return Number.isInteger(v)
+      ? { type: "integer", value: String(v) }
+      : { type: "float", value: v };
+  }
+  if (typeof v === "boolean") return { type: "integer", value: v ? "1" : "0" };
+  return { type: "text", value: String(v) };
+}
+function fromTursoVal(c) {
+  if (!c || c.type === "null") return null;
+  if (c.type === "integer" || c.type === "float") return Number(c.value);
+  return c.value;
+}
+function tursoQuery(sql, params) {
+  params = params || [];
+  return fetch(TURSO_URL + "/v2/pipeline", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + TURSO_TOKEN,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      requests: [{ type: "execute", stmt: { sql: sql, args: params.map(toTursoArg) } }]
+    })
   }).then(function (res) {
     return res.json().catch(function () { return {}; }).then(function (data) {
-      if (!res.ok) throw new Error(data.error || ("Error " + res.status));
-      return data;
+      if (!res.ok) throw new Error(data.message || ("Turso HTTP " + res.status));
+      var results = Array.isArray(data.results) ? data.results : [];
+      for (var i = 0; i < results.length; i++) {
+        if (results[i].type === "error") {
+          throw new Error((results[i].error && results[i].error.message) || "Error Turso");
+        }
+      }
+      var execRes = results[0] && results[0].response && results[0].response.result;
+      var cols = (execRes && Array.isArray(execRes.cols)) ? execRes.cols.map(function (c) { return c.name; }) : [];
+      var rows = (execRes && Array.isArray(execRes.rows)) ? execRes.rows : [];
+      return rows.map(function (row) {
+        var obj = {};
+        cols.forEach(function (col, idx) { obj[col] = fromTursoVal(row[idx]); });
+        return obj;
+      });
     });
   });
 }
+function tursoAll(sql, params) { return tursoQuery(sql, params); }
+function tursoFirst(sql, params) {
+  return tursoQuery(sql, params).then(function (rows) { return rows[0] || null; });
+}
+function tursoRun(sql, params) { return tursoQuery(sql, params); }
 
 /* ============================================================
    ESTADO
@@ -557,32 +575,28 @@ function activarTab(nombre) {
   });
 }
 document.querySelectorAll(".tabs button").forEach(function (b) {
-  b.addEventListener("click", function () {
-    activarTab(b.getAttribute("data-tab"));
-  });
+  b.addEventListener("click", function () { activarTab(b.getAttribute("data-tab")); });
 });
 
 /* ============================================================
-   CARGAR CATÁLOGOS
+   CARGAR CATÁLOGOS (monedas, métodos, categorías) desde Turso
    ============================================================ */
 function cargarCatalogos() {
   return Promise.all([
-    fetch(MONEDAS_API + "/monedas").then(function (r) {
-      if (!r.ok) throw new Error("monedas HTTP " + r.status);
-      return r.json();
-    }),
-    fetch(MONEDAS_API + "/metodos-pago").then(function (r) {
-      if (!r.ok) throw new Error("metodos-pago HTTP " + r.status);
-      return r.json();
-    }),
-    apiProductos("/categorias")
+    tursoAll("SELECT id, nombre, sigla, valor_cup FROM monedas ORDER BY nombre ASC"),
+    tursoAll(
+      "SELECT mp.id, mp.nombre, mp.moneda_id, mp.recargo_pct, m.nombre AS moneda_nombre, m.sigla AS moneda_sigla " +
+      "FROM metodos_pago mp JOIN monedas m ON m.id = mp.moneda_id ORDER BY mp.nombre ASC"
+    ),
+    tursoAll(
+      "SELECT c.id, c.nombre, c.created_at, " +
+      "(SELECT COUNT(*) FROM producto_categorias pc WHERE pc.categoria_id = c.id) AS total_productos " +
+      "FROM categorias c ORDER BY c.nombre ASC"
+    )
   ]).then(function (arr) {
-    monedasCache    = extraerLista(arr[0], ["monedas"]);
-    metodosCache    = extraerLista(arr[1], ["metodos", "metodos_pago", "metodos-pago"]);
-    categoriasCache = extraerLista(arr[2], ["categorias"]);
-
-    if (!monedasCache.length) toast("No se recibieron monedas del servidor", true);
-
+    monedasCache = arr[0];
+    metodosCache = arr[1];
+    categoriasCache = arr[2];
     llenarSelectMonedas();
     llenarCheckMetodos();
     llenarCheckCategorias();
@@ -595,20 +609,10 @@ function cargarCatalogos() {
 function llenarSelectMonedas() {
   var sel = $("producto-moneda");
   sel.innerHTML = '<option value="" disabled selected>-- Selecciona --</option>';
-  if (!monedasCache.length) {
-    var opt = document.createElement("option");
-    opt.value = "";
-    opt.disabled = true;
-    opt.textContent = "(sin monedas)";
-    sel.appendChild(opt);
-    return;
-  }
   monedasCache.forEach(function (m) {
     var opt = document.createElement("option");
     opt.value = m.id;
-    var nom = m.nombre || m.name || m.sigla || ("Moneda " + m.id);
-    var sig = m.sigla || m.codigo || m.code || "";
-    opt.textContent = sig ? (nom + " (" + sig + ")") : nom;
+    opt.textContent = m.sigla ? (m.nombre + " (" + m.sigla + ")") : m.nombre;
     sel.appendChild(opt);
   });
 }
@@ -622,10 +626,9 @@ function llenarCheckMetodos() {
   }
   metodosCache.forEach(function (m) {
     var label = document.createElement("label");
-    var nom = m.nombre || m.name || ("Método " + m.id);
-    var sig = m.moneda_sigla || m.sigla || "";
-    label.innerHTML = '<input type="checkbox" value="' + m.id + '" data-metodo="' + m.id + '"> ' +
-      escapeHtml(nom) + (sig ? ' <span style="color:var(--muted);font-size:.75rem;">(' + escapeHtml(sig) + ')</span>' : '');
+    var sig = m.moneda_sigla || "";
+    label.innerHTML = '<input type="checkbox" value="' + m.id + '"> ' +
+      escapeHtml(m.nombre) + (sig ? ' <span style="color:var(--muted);font-size:.75rem;">(' + escapeHtml(sig) + ')</span>' : '');
     cont.appendChild(label);
   });
 }
@@ -634,25 +637,64 @@ function llenarCheckCategorias() {
   var cont = $("lista-checkbox-categorias");
   cont.innerHTML = "";
   if (!categoriasCache.length) {
-    cont.innerHTML = '<small style="color:var(--muted);">No hay categorías creadas aún. Ve a la pestaña "Categorías".</small>';
+    cont.innerHTML = '<small style="color:var(--muted);">No hay categorías. Ve a la pestaña "Categorías".</small>';
     return;
   }
   categoriasCache.forEach(function (c) {
     var label = document.createElement("label");
-    label.innerHTML = '<input type="checkbox" value="' + c.id + '" data-categoria="' + c.id + '"> ' +
-      escapeHtml(c.nombre);
+    label.innerHTML = '<input type="checkbox" value="' + c.id + '"> ' + escapeHtml(c.nombre);
     cont.appendChild(label);
   });
 }
 
 /* ============================================================
-   CARGAR PRODUCTOS
+   CARGAR PRODUCTOS desde Turso
    ============================================================ */
 function cargarProductos() {
   var grid = $("grid-productos");
-  return apiProductos("/productos").then(function (data) {
-    productosCache = Array.isArray(data) ? data : extraerLista(data, ["productos"]);
-    renderProductos();
+  return tursoAll(
+    "SELECT p.id, p.nombre, p.descripcion, p.foto_principal, p.precio, p.moneda_id, p.activo, " +
+    "p.created_at, p.updated_at, m.nombre AS moneda_nombre, m.sigla AS moneda_sigla, m.valor_cup AS moneda_valor_cup " +
+    "FROM productos p JOIN monedas m ON m.id = p.moneda_id ORDER BY p.id DESC"
+  ).then(function (prods) {
+    if (!prods.length) { productosCache = []; renderProductos(); return; }
+    var ids = prods.map(function (p) { return p.id; });
+    var ph = ids.map(function () { return "?"; }).join(",");
+    return Promise.all([
+      tursoAll("SELECT producto_id, url, orden FROM producto_fotos WHERE producto_id IN (" + ph + ") ORDER BY orden ASC", ids),
+      tursoAll(
+        "SELECT pm.producto_id, mp.id AS metodo_id, mp.nombre AS metodo_nombre, mp.moneda_id, " +
+        "m.nombre AS moneda_nombre, m.sigla AS moneda_sigla " +
+        "FROM producto_metodos pm JOIN metodos_pago mp ON mp.id = pm.metodo_id " +
+        "JOIN monedas m ON m.id = mp.moneda_id WHERE pm.producto_id IN (" + ph + ")", ids
+      ),
+      tursoAll(
+        "SELECT pc.producto_id, c.id AS categoria_id, c.nombre AS categoria_nombre " +
+        "FROM producto_categorias pc JOIN categorias c ON c.id = pc.categoria_id " +
+        "WHERE pc.producto_id IN (" + ph + ")", ids
+      )
+    ]).then(function (rel) {
+      var fotos = rel[0], metodos = rel[1], cats = rel[2];
+      var fotosMap = {}, metodosMap = {}, catMap = {};
+      fotos.forEach(function (f) { (fotosMap[f.producto_id] = fotosMap[f.producto_id] || []).push(f.url); });
+      metodos.forEach(function (r) {
+        (metodosMap[r.producto_id] = metodosMap[r.producto_id] || []).push({
+          id: r.metodo_id, nombre: r.metodo_nombre, moneda_id: r.moneda_id,
+          moneda_nombre: r.moneda_nombre, moneda_sigla: r.moneda_sigla
+        });
+      });
+      cats.forEach(function (r) {
+        (catMap[r.producto_id] = catMap[r.producto_id] || []).push({ id: r.categoria_id, nombre: r.categoria_nombre });
+      });
+      productosCache = prods.map(function (p) {
+        return Object.assign({}, p, {
+          fotos_secundarias: fotosMap[p.id] || [],
+          metodos: metodosMap[p.id] || [],
+          categorias: catMap[p.id] || []
+        });
+      });
+      renderProductos();
+    });
   }).catch(function (err) {
     grid.innerHTML = '<div class="empty">Error: ' + escapeHtml(err.message) + '</div>';
   });
@@ -689,12 +731,16 @@ function renderProductos() {
 }
 
 /* ============================================================
-   CARGAR / RENDER CATEGORÍAS (PESTAÑA)
+   CATEGORÍAS: cargar / render / CRUD
    ============================================================ */
 function cargarCategorias() {
   var cont = $("lista-categorias");
-  return apiProductos("/categorias").then(function (data) {
-    categoriasCache = extraerLista(data, ["categorias"]);
+  return tursoAll(
+    "SELECT c.id, c.nombre, c.created_at, " +
+    "(SELECT COUNT(*) FROM producto_categorias pc WHERE pc.categoria_id = c.id) AS total_productos " +
+    "FROM categorias c ORDER BY c.nombre ASC"
+  ).then(function (rows) {
+    categoriasCache = rows;
     renderCategorias();
     llenarCheckCategorias();
   }).catch(function (err) {
@@ -746,47 +792,46 @@ function editarCategoria(id) {
 
 function eliminarCategoria(id, nombre) {
   if (!confirm('¿Eliminar la categoría "' + nombre + '"?')) return;
-  apiProductos("/categorias/" + id, { method: "DELETE" }).then(function () {
+  tursoRun("DELETE FROM categorias WHERE id = ?", [id]).then(function () {
     toast("Categoría eliminada");
     return cargarCategorias().then(cargarProductos);
-  }).catch(function (err) {
-    toast(err.message, true);
-  });
+  }).catch(function (err) { toast(err.message, true); });
 }
 
-$("btn-add-categoria").addEventListener("click", function () {
-  abrirModalCategoria("crear");
-});
+$("btn-add-categoria").addEventListener("click", function () { abrirModalCategoria("crear"); });
 
 $("form-categoria").addEventListener("submit", function (e) {
   e.preventDefault();
   var id = $("categoria-id").value;
   var nombre = $("categoria-nombre").value.trim();
   if (!nombre) { toast("El nombre es obligatorio", true); return; }
-  var payload = { nombre: nombre };
   var btn = $("categoria-submit");
   btn.disabled = true;
-  var p = id
-    ? apiProductos("/categorias/" + id, { method: "PUT", body: JSON.stringify(payload) })
-    : apiProductos("/categorias", { method: "POST", body: JSON.stringify(payload) });
-  p.then(function () {
+
+  var check = id
+    ? tursoFirst("SELECT id FROM categorias WHERE nombre = ? AND id != ?", [nombre, Number(id)])
+    : tursoFirst("SELECT id FROM categorias WHERE nombre = ?", [nombre]);
+
+  check.then(function (existe) {
+    if (existe) throw new Error("Ya existe una categoría con ese nombre");
+    if (id) return tursoRun("UPDATE categorias SET nombre = ? WHERE id = ?", [nombre, Number(id)]);
+    return tursoRun("INSERT INTO categorias (nombre) VALUES (?)", [nombre]);
+  }).then(function () {
     toast(id ? "Categoría actualizada" : "Categoría creada");
     $("modal-categoria").classList.remove("show");
     return cargarCategorias().then(cargarProductos);
   }).catch(function (err) {
     toast(err.message, true);
-  }).finally(function () {
-    btn.disabled = false;
-  });
+  }).finally(function () { btn.disabled = false; });
 });
 
 /* ============================================================
-   SUBIR IMAGEN
+   SUBIR IMAGEN (Worker → PostFile)
    ============================================================ */
 function subirImagenAWorker(file) {
   var fd = new FormData();
   fd.append("imagen", file);
-  return fetch(PRODUCTOS_API + "/upload", { method: "POST", body: fd })
+  return fetch(WORKER_UPLOAD + "/upload", { method: "POST", body: fd })
     .then(function (res) { return res.json(); })
     .then(function (data) {
       if (!data.ok) throw new Error(data.error || "Error al subir");
@@ -820,10 +865,9 @@ function abrirModalProducto(modo, p) {
     $("producto-activo").checked = !!p.activo;
     $("producto-foto-principal").value = p.foto_principal || "";
     if (p.foto_principal) {
-      var cont = $("preview-foto-principal");
       var img = document.createElement("img");
       img.src = p.foto_principal;
-      cont.appendChild(img);
+      $("preview-foto-principal").appendChild(img);
     }
     if (Array.isArray(p.fotos_secundarias)) {
       fotosSecundariasURLs = p.fotos_secundarias.slice();
@@ -871,9 +915,6 @@ function renderPreviewSecundarias() {
   });
 }
 
-/* ============================================================
-   SUBIDA: FOTO PRINCIPAL
-   ============================================================ */
 $("input-foto-principal").addEventListener("change", function (e) {
   var file = e.target.files[0];
   if (!file) return;
@@ -893,9 +934,6 @@ $("input-foto-principal").addEventListener("change", function (e) {
   });
 });
 
-/* ============================================================
-   SUBIDA: FOTOS SECUNDARIAS
-   ============================================================ */
 $("input-fotos-secundarias").addEventListener("change", function (e) {
   var files = Array.prototype.slice.call(e.target.files);
   var estado = $("estado-fotos-secundarias");
@@ -933,26 +971,24 @@ $("input-fotos-secundarias").addEventListener("change", function (e) {
    ============================================================ */
 $("btn-toggle-todos-metodos").addEventListener("click", function () {
   var checks = document.querySelectorAll("#lista-checkbox-metodos input[type=checkbox]");
-  var todosMarcados = Array.prototype.every.call(checks, function (c) { return c.checked; });
-  Array.prototype.forEach.call(checks, function (c) { c.checked = !todosMarcados; });
+  var todos = Array.prototype.every.call(checks, function (c) { return c.checked; });
+  Array.prototype.forEach.call(checks, function (c) { c.checked = !todos; });
 });
 $("btn-toggle-todas-categorias").addEventListener("click", function () {
   var checks = document.querySelectorAll("#lista-checkbox-categorias input[type=checkbox]");
-  var todosMarcados = Array.prototype.every.call(checks, function (c) { return c.checked; });
-  Array.prototype.forEach.call(checks, function (c) { c.checked = !todosMarcados; });
+  var todos = Array.prototype.every.call(checks, function (c) { return c.checked; });
+  Array.prototype.forEach.call(checks, function (c) { c.checked = !todos; });
 });
 
 /* ============================================================
-   GUARDAR PRODUCTO
+   GUARDAR PRODUCTO (directo a Turso)
    ============================================================ */
 $("form-producto").addEventListener("submit", function (e) {
   e.preventDefault();
   var id = $("producto-id").value;
   var fotoPrincipal = $("producto-foto-principal").value;
-  if (!fotoPrincipal) {
-    toast("Debes subir una foto principal", true);
-    return;
-  }
+  if (!fotoPrincipal) { toast("Debes subir una foto principal", true); return; }
+
   var metodosSel = Array.prototype.map.call(
     document.querySelectorAll("#lista-checkbox-metodos input[type=checkbox]:checked"),
     function (c) { return Number(c.value); }
@@ -961,14 +997,11 @@ $("form-producto").addEventListener("submit", function (e) {
     document.querySelectorAll("#lista-checkbox-categorias input[type=checkbox]:checked"),
     function (c) { return Number(c.value); }
   );
-  if (categoriasSel.length === 0) {
-    toast("Debes seleccionar al menos una categoría", true);
-    return;
-  }
+  if (categoriasSel.length === 0) { toast("Debes seleccionar al menos una categoría", true); return; }
 
   var payload = {
     nombre: $("producto-nombre").value.trim(),
-    descripcion: $("producto-descripcion").value.trim(),
+    descripcion: $("producto-descripcion").value.trim() || null,
     foto_principal: fotoPrincipal,
     fotos_secundarias: fotosSecundariasURLs.slice(0, 5),
     precio: Number($("producto-precio").value),
@@ -980,19 +1013,46 @@ $("form-producto").addEventListener("submit", function (e) {
 
   var btn = $("producto-submit");
   btn.disabled = true;
-  var p = id
-    ? apiProductos("/productos/" + id, { method: "PUT", body: JSON.stringify(payload) })
-    : apiProductos("/productos", { method: "POST", body: JSON.stringify(payload) });
 
-  p.then(function () {
+  var pid;
+  var saveP = id
+    ? tursoRun(
+        "UPDATE productos SET nombre = ?, descripcion = ?, foto_principal = ?, precio = ?, moneda_id = ?, activo = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        [payload.nombre, payload.descripcion, payload.foto_principal, payload.precio, payload.moneda_id, payload.activo, Number(id)]
+      ).then(function () { return Number(id); })
+    : tursoRun(
+        "INSERT INTO productos (nombre, descripcion, foto_principal, precio, moneda_id, activo) VALUES (?, ?, ?, ?, ?, ?)",
+        [payload.nombre, payload.descripcion, payload.foto_principal, payload.precio, payload.moneda_id, payload.activo]
+      ).then(function () {
+        return tursoFirst("SELECT last_insert_rowid() AS id").then(function (row) { return Number(row.id); });
+      });
+
+  saveP.then(function (nuevoId) {
+    pid = nuevoId;
+    return tursoRun("DELETE FROM producto_fotos WHERE producto_id = ?", [pid]);
+  }).then(function () {
+    return tursoRun("DELETE FROM producto_metodos WHERE producto_id = ?", [pid]);
+  }).then(function () {
+    return tursoRun("DELETE FROM producto_categorias WHERE producto_id = ?", [pid]);
+  }).then(function () {
+    var ops = [];
+    payload.fotos_secundarias.forEach(function (url, i) {
+      ops.push(tursoRun("INSERT INTO producto_fotos (producto_id, url, orden) VALUES (?, ?, ?)", [pid, url, i + 1]));
+    });
+    payload.metodos.forEach(function (mid) {
+      ops.push(tursoRun("INSERT INTO producto_metodos (producto_id, metodo_id) VALUES (?, ?)", [pid, mid]));
+    });
+    payload.categorias.forEach(function (cid) {
+      ops.push(tursoRun("INSERT INTO producto_categorias (producto_id, categoria_id) VALUES (?, ?)", [pid, cid]));
+    });
+    return Promise.all(ops);
+  }).then(function () {
     toast(id ? "Producto actualizado" : "Producto creado");
     $("modal-producto").classList.remove("show");
     return cargarProductos();
   }).catch(function (err) {
     toast(err.message, true);
-  }).finally(function () {
-    btn.disabled = false;
-  });
+  }).finally(function () { btn.disabled = false; });
 });
 
 /* ============================================================
@@ -1004,23 +1064,17 @@ function editarProducto(id) {
 }
 function eliminarProducto(id, nombre) {
   if (!confirm('¿Eliminar el producto "' + nombre + '"?')) return;
-  apiProductos("/productos/" + id, { method: "DELETE" }).then(function () {
+  tursoRun("DELETE FROM productos WHERE id = ?", [id]).then(function () {
     toast("Producto eliminado");
     return cargarProductos();
-  }).catch(function (err) {
-    toast(err.message, true);
-  });
+  }).catch(function (err) { toast(err.message, true); });
 }
 
-/* ============================================================
-   DELEGACIÓN DE EVENTOS (botones dinámicos)
-   ============================================================ */
 document.addEventListener("click", function (e) {
   var btn = e.target.closest("[data-accion]");
   if (!btn) return;
   var accion = btn.getAttribute("data-accion");
   var id = Number(btn.getAttribute("data-id"));
-
   if (accion === "editar-producto") {
     editarProducto(id);
   } else if (accion === "eliminar-producto") {
@@ -1037,18 +1091,12 @@ document.addEventListener("click", function (e) {
 /* ============================================================
    INIT
    ============================================================ */
-$("btn-add-producto").addEventListener("click", function () {
-  abrirModalProducto("crear");
-});
+$("btn-add-producto").addEventListener("click", function () { abrirModalProducto("crear"); });
 document.querySelectorAll("[data-close]").forEach(function (btn) {
-  btn.addEventListener("click", function () {
-    $(btn.getAttribute("data-close")).classList.remove("show");
-  });
+  btn.addEventListener("click", function () { $(btn.getAttribute("data-close")).classList.remove("show"); });
 });
 document.querySelectorAll(".modal-overlay").forEach(function (ov) {
-  ov.addEventListener("click", function (e) {
-    if (e.target === ov) ov.classList.remove("show");
-  });
+  ov.addEventListener("click", function (e) { if (e.target === ov) ov.classList.remove("show"); });
 });
 
 cargarCatalogos().then(function () {
